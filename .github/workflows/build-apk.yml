@@ -15,15 +15,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Ambil source v0.2 lengkap
+      - name: Ambil source v0.3 lengkap
         run: |
-          curl -L -o /tmp/source.zip "https://muse.ai/files/1504009902798099/1484436349735373/wcyl9ji1bjp1yuzgofk712ue/muse-multi-manager-v02-source.zip"
+          curl -L -o /tmp/source.zip "https://muse.ai/files/1504009902798099/983401241315986/6cfcg3lcysokj73lj88lbw8v/muse-multi-manager-v03-source.zip"
           unzip -o /tmp/source.zip -x '.github/*'
-          rm -rf github PROMPT-UNTUK-AGENT-LAIN.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Update to MUSE MULTI MANAGER v0.2 with full features" || true
+          git commit -m "Update to MUSE MULTI MANAGER v0.3 fresh home, 12 isolated slots" || true
           git push || true
 
       - name: Set up JDK 17
@@ -47,30 +46,30 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk \
-             dist/muse-multi-manager-0.2.apk
-          sha256sum dist/muse-multi-manager-0.2.apk \
-            | tee dist/muse-multi-manager-0.2.apk.sha256
+             dist/muse-multi-manager-0.3.apk
+          sha256sum dist/muse-multi-manager-0.3.apk \
+            | tee dist/muse-multi-manager-0.3.apk.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: muse-multi-manager-0.2
+          name: muse-multi-manager-0.3
           path: dist/*
 
-      - name: Publish GitHub Release v0.2
+      - name: Publish GitHub Release v0.3
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2
-          name: MUSE MULTI MANAGER v0.2
+          tag_name: v0.3
+          name: MUSE MULTI MANAGER v0.3
           body: |
-            Fitur Space 03 kini di APK: beranda Akun 1/2/3, 3 slot WebView
+            Mulai fresh tanpa akun percobaan. Fitur Space 03 kini di APK: 12 slot WebView
             terisolasi untuk login resmi Muse, Broadcast, Monitor, Sessions,
             Settings (Manager, Muse Talk, Kantor/division, Skill List,
             Skill Transfer, Members, Ecosystem), dan proxy per akun tersimpan
             lokal (routing WebView menyusul, belum aktif). Tanpa VPN.
 
-            Uji: install di atas v0.1, buka tiap slot dan login akun berbeda,
+            Uji: install di atas v0.2, beranda kosong, tambah akun pertama (jadi Manager) dan pastikan tampil halaman login baru,
             tutup aplikasi, buka lagi, periksa sesi tiap slot tetap terpisah.
           files: |
-            dist/muse-multi-manager-0.2.apk
-            dist/muse-multi-manager-0.2.apk.sha256
+            dist/muse-multi-manager-0.3.apk
+            dist/muse-multi-manager-0.3.apk.sha256
