@@ -22,5 +22,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".Slot1Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot1"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot2Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot2"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot3Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot3"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
