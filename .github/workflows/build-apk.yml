@@ -3,7 +3,6 @@ name: Build APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -16,17 +15,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Ambil source lengkap bila belum ada
+      - name: Ambil source v0.2 lengkap
         run: |
-          if [ ! -f app/src/main/AndroidManifest.xml ]; then
-            curl -fL -o /tmp/source.zip "https://muse.ai/files/1504009902798099/1175553888778429/ky7ctnz4msy7y7mtmjgcazjn/muse-multi-manager-proto-source.zip"
-            unzip -o /tmp/source.zip -x '.github/*'
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            git commit -m "Add complete MUSE MULTI MANAGER prototype source" || true
-            git push || true
-          fi
+          curl -L -o /tmp/source.zip "https://muse.ai/files/1504009902798099/1484436349735373/wcyl9ji1bjp1yuzgofk712ue/muse-multi-manager-v02-source.zip"
+          unzip -o /tmp/source.zip -x '.github/*'
+          rm -rf github PROMPT-UNTUK-AGENT-LAIN.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update to MUSE MULTI MANAGER v0.2 with full features" || true
+          git push || true
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -49,29 +47,30 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk \
-             dist/muse-multi-manager-proto-0.1.apk
-          sha256sum dist/muse-multi-manager-proto-0.1.apk \
-            | tee dist/muse-multi-manager-proto-0.1.apk.sha256
+             dist/muse-multi-manager-0.2.apk
+          sha256sum dist/muse-multi-manager-0.2.apk \
+            | tee dist/muse-multi-manager-0.2.apk.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: muse-multi-manager-proto-0.1
+          name: muse-multi-manager-0.2
           path: dist/*
 
-      - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release v0.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1' }}
-          name: MUSE MULTI MANAGER v0.1
+          tag_name: v0.2
+          name: MUSE MULTI MANAGER v0.2
           body: |
-            Prototipe 1 slot login asli Muse lewat WebView.
+            Fitur Space 03 kini di APK: beranda Akun 1/2/3, 3 slot WebView
+            terisolasi untuk login resmi Muse, Broadcast, Monitor, Sessions,
+            Settings (Manager, Muse Talk, Kantor/division, Skill List,
+            Skill Transfer, Members, Ecosystem), dan proxy per akun tersimpan
+            lokal (routing WebView menyusul, belum aktif). Tanpa VPN.
 
-            Uji: install APK, login di halaman resmi Muse,
-            tutup aplikasi, buka lagi, periksa sesi tetap login.
-            Tombol Reset Slot menghapus cookie/storage slot.
+            Uji: install di atas v0.1, buka tiap slot dan login akun berbeda,
+            tutup aplikasi, buka lagi, periksa sesi tiap slot tetap terpisah.
           files: |
-            dist/muse-multi-manager-proto-0.1.apk
-            dist/muse-multi-manager-proto-0.1.apk.sha256
-            
+            dist/muse-multi-manager-0.2.apk
+            dist/muse-multi-manager-0.2.apk.sha256
