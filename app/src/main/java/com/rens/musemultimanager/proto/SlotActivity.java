@@ -58,7 +58,13 @@ public abstract class SlotActivity extends Activity {
         buildLayout();
         configureWebView();
         if (savedInstanceState == null) {
-            webView.loadUrl(START_URL);
+            if (getIntent().getBooleanExtra("needsReset", false)) {
+                // Slot bekas akun lain: bersihkan cookie/storage/cache/history
+                // DULU, baru muat halaman login resmi yang benar-benar baru.
+                clearSlotData(() -> webView.loadUrl(START_URL));
+            } else {
+                webView.loadUrl(START_URL);
+            }
         } else {
             webView.restoreState(savedInstanceState);
         }
@@ -76,7 +82,9 @@ public abstract class SlotActivity extends Activity {
 
         TextView title = new TextView(this);
         String accountName = getIntent().getStringExtra("accountName");
-        title.setText("MUSE MULTI MANAGER — " + (accountName == null ? "Slot " + slotNumber() : accountName));
+        title.setText("MUSE MULTI MANAGER — "
+                + (accountName == null ? "Slot " + slotNumber()
+                        : accountName + " • Slot " + slotNumber()));
         title.setTextColor(Color.WHITE);
         title.setTextSize(15);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -272,15 +280,23 @@ public abstract class SlotActivity extends Activity {
                 .show();
     }
 
-    private void resetSlot() {
-        CookieManager cookies = CookieManager.getInstance();
-        cookies.removeAllCookies(null);
-        cookies.flush();
+    /** Hapus cookie/storage/cache/history slot ini, lalu jalankan after. */
+    private void clearSlotData(Runnable after) {
         WebStorage.getInstance().deleteAllData();
         webView.clearCache(true);
         webView.clearHistory();
         webView.clearFormData();
-        webView.loadUrl(START_URL);
+        CookieManager cookies = CookieManager.getInstance();
+        // Tunggu cookie benar-benar terhapus sebelum halaman dimuat,
+        // agar sesi akun sebelumnya tidak sempat muncul.
+        cookies.removeAllCookies(removed -> {
+            cookies.flush();
+            if (after != null) after.run();
+        });
+    }
+
+    private void resetSlot() {
+        clearSlotData(() -> webView.loadUrl(START_URL));
         Toast.makeText(this, "Slot direset", Toast.LENGTH_SHORT).show();
     }
 

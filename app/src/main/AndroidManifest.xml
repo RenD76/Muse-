@@ -41,5 +41,60 @@
             android:exported="false"
             android:process=":slot3"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".Slot4Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot4"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot5Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot5"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot6Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot6"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot7Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot7"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot8Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot8"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot9Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot9"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot10Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot10"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot11Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot11"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".Slot12Activity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":slot12"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

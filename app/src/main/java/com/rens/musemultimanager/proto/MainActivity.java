@@ -235,6 +235,13 @@ public class MainActivity extends Activity {
                 + "Fitur lain di aplikasi ini adalah data lokal.", 12, MUTED, false));
         section(col, "AKUN");
         JSONArray accounts = store.accounts();
+        if (accounts.length() == 0) {
+            LinearLayout empty = card(col);
+            empty.addView(tv("Belum ada akun", 17, TEXT, true));
+            empty.addView(tv("Tekan + Tambah Akun untuk menambahkan akun pertamamu. "
+                    + "Akun pertama otomatis menjadi Manager Utama, lalu slot "
+                    + "login resminya langsung dibuka.", 13, MUTED, false));
+        }
         for (int i = 0; i < accounts.length(); i++) {
             final JSONObject a = accounts.optJSONObject(i);
             if (a == null) continue;
@@ -242,8 +249,9 @@ public class MainActivity extends Activity {
             boolean isManager = a.optInt("id") == store.managerId();
             String flag = a.optString("flag");
             c.addView(tv(a.optString("name") + (flag.isEmpty() ? "" : " " + flag), 17, TEXT, true));
-            c.addView(tv((isManager ? "Manager Utama" : "Member") + " • PERCOBAAN • "
-                    + a.optString("status", "Aktif"), 12, ACCENT, false));
+            c.addView(tv((isManager ? "Manager Utama" : "Member") + " • "
+                    + a.optString("status", "Aktif") + " • Slot " + store.slotOf(a),
+                    12, ACCENT, false));
             if (!a.optString("email").isEmpty())
                 c.addView(tv(a.optString("email"), 12, MUTED, false));
             JSONObject proxy = a.optJSONObject("proxy");
@@ -265,22 +273,42 @@ public class MainActivity extends Activity {
         Button add = wideBtn("+ Tambah Akun", CARD2);
         add.setOnClickListener(v -> dialogTambahAkun());
         col.addView(add);
-        Button bc = wideBtn("Broadcast", PURPLE);
-        bc.setOnClickListener(v -> { page = "broadcast"; render(); });
+        Button bc = wideBtn(accounts.length() == 0
+                ? "Broadcast (belum ada akun)" : "Broadcast", PURPLE);
+        bc.setOnClickListener(v -> {
+            if (store.accounts().length() == 0) {
+                toast("Belum ada akun — tambahkan akun dulu untuk Broadcast");
+                return;
+            }
+            page = "broadcast"; render();
+        });
         col.addView(bc);
     }
 
     private void openSlot(JSONObject a) {
-        int slot = a.optInt("slot", 1);
-        Class<?> cls = slot == 2 ? Slot2Activity.class
-                : slot == 3 ? Slot3Activity.class : Slot1Activity.class;
-        Intent intent = new Intent(this, cls);
+        int slot = store.slotOf(a);
+        if (slot < 1 || slot > Store.MAX_SLOTS) {
+            toast("Semua " + Store.MAX_SLOTS + " slot terpakai. "
+                    + "Hapus akun lain dulu agar akun ini dapat slot sendiri.");
+            return;
+        }
+        Class<?>[] slots = {
+                Slot1Activity.class, Slot2Activity.class, Slot3Activity.class,
+                Slot4Activity.class, Slot5Activity.class, Slot6Activity.class,
+                Slot7Activity.class, Slot8Activity.class, Slot9Activity.class,
+                Slot10Activity.class, Slot11Activity.class, Slot12Activity.class
+        };
+        Intent intent = new Intent(this, slots[slot - 1]);
         intent.putExtra("accountName", a.optString("name"));
+        intent.putExtra("slotIndex", slot);
+        // Slot bekas akun lain dibersihkan di SlotActivity sebelum load pertama.
+        intent.putExtra("needsReset", a.optBoolean("needsReset", false));
         startActivity(intent);
+        if (a.optBoolean("needsReset", false)) store.clearNeedsReset(a.optInt("id"));
     }
 
     private void confirmDelete(final JSONObject a) {
-        if (a.optInt("id") == store.managerId()) {
+        if (a.optInt("id") == store.managerId() && store.accounts().length() > 1) {
             new AlertDialog.Builder(this)
                     .setTitle("Manager tidak bisa dihapus")
                     .setMessage(a.optString("name") + " sedang menjadi Manager. "
@@ -333,8 +361,13 @@ public class MainActivity extends Activity {
         final EditText email = input("Email (label lokal, bukan login)", "");
         email.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         box.addView(name); box.addView(email);
-        box.addView(tv("Akun baru jadi Member di division Kantor. Login aslinya nanti "
-                + "di halaman resmi Muse lewat Buka Slot; jangan masukkan password di sini.",
+        box.addView(tv((store.accounts().length() == 0
+                        ? "Akun pertama ini otomatis menjadi Manager Utama. "
+                        : "Akun baru jadi Member di division Kantor. ")
+                + "Akun mendapat slot "
+                + "WebView terisolasi sendiri (maksimal " + Store.MAX_SLOTS + " akun). "
+                + "Setelah ditambah, slot barunya langsung dibuka dan tampil halaman "
+                + "login resmi Muse yang baru. Jangan masukkan password di sini.",
                 12, MUTED, false));
         new AlertDialog.Builder(this)
                 .setTitle("Tambah Akun").setView(box)
@@ -352,9 +385,21 @@ public class MainActivity extends Activity {
                             toast("Email sudah dipakai akun lain"); return;
                         }
                     }
-                    store.addAccount(n, e);
-                    toast(n + " ditambahkan sebagai Member di Kantor");
+                    JSONObject created = store.addAccount(n, e);
+                    if (created == null) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Slot penuh")
+                                .setMessage("Semua " + Store.MAX_SLOTS + " slot akun "
+                                        + "sudah terpakai. Hapus akun yang tidak dipakai "
+                                        + "dulu, baru tambah akun baru.")
+                                .setPositiveButton("Mengerti", null).show();
+                        return;
+                    }
+                    toast(n + " ditambahkan — membuka slot login barunya");
                     render();
+                    // Langsung buka slot bersih milik akun baru: halaman login
+                    // resmi baru, bukan sesi akun lain.
+                    openSlot(created);
                 }).show();
     }
 
@@ -365,6 +410,9 @@ public class MainActivity extends Activity {
         col.addView(tv("Kirim pesan/perintah ke inbox lokal beberapa akun sekaligus.",
                 12, MUTED, false));
         section(col, "TUJUAN");
+        if (store.accounts().length() == 0)
+            col.addView(tv("Belum ada akun. Tambahkan akun dulu di beranda "
+                    + "untuk memakai Broadcast.", 14, MUTED, false));
         final List<CheckBox> checks = new ArrayList<>();
         final List<JSONObject> targets = new ArrayList<>();
         JSONArray accounts = store.accounts();
@@ -382,6 +430,7 @@ public class MainActivity extends Activity {
         col.addView(message);
         final TextView status = tv("", 13, ACCENT, false);
         Button send = wideBtn("Kirim Broadcast", PURPLE);
+        send.setEnabled(store.accounts().length() > 0);
         send.setOnClickListener(v -> {
             String text = message.getText().toString().trim();
             if (text.isEmpty()) { toast("Isi pesan dulu"); return; }
@@ -402,6 +451,7 @@ public class MainActivity extends Activity {
         });
         col.addView(send);
         Button wake = wideBtn("Wake All", CARD2);
+        wake.setEnabled(store.accounts().length() > 0);
         wake.setOnClickListener(v -> {
             JSONArray arr = store.accounts();
             for (int i = 0; i < arr.length(); i++) {
@@ -433,6 +483,8 @@ public class MainActivity extends Activity {
     private void screenMonitor(LinearLayout col) {
         header(col, "Monitor");
         JSONArray accounts = store.accounts();
+        if (accounts.length() == 0)
+            col.addView(tv("Belum ada akun untuk dimonitor.", 14, MUTED, false));
         for (int i = 0; i < accounts.length(); i++) {
             final JSONObject a = accounts.optJSONObject(i);
             if (a == null) continue;
@@ -440,7 +492,7 @@ public class MainActivity extends Activity {
             c.addView(tv(a.optString("name") + (a.optInt("id") == store.managerId()
                     ? " — Manager Utama" : " — Member"), 16, TEXT, true));
             c.addView(tv("Status lokal: " + a.optString("status", "Aktif")
-                    + " • Slot " + a.optInt("slot", 1), 12, MUTED, false));
+                    + " • Slot " + store.slotOf(a), 12, MUTED, false));
             c.addView(tv("Proxy " + a.optJSONObject("proxy").optString("country", "-")
                     + " • Division " + a.optString("division", "-"), 12, MUTED, false));
             c.addView(tv("Inbox: " + a.optJSONArray("inbox").length()
@@ -473,11 +525,13 @@ public class MainActivity extends Activity {
                 + "tersimpan terpisah di direktori WebView masing-masing.", 12, MUTED, false));
         section(col, "SLOT");
         JSONArray accounts = store.accounts();
+        if (accounts.length() == 0)
+            col.addView(tv("Belum ada slot akun. Tambahkan akun di beranda.", 14, MUTED, false));
         for (int i = 0; i < accounts.length(); i++) {
             final JSONObject a = accounts.optJSONObject(i);
             if (a == null) continue;
             LinearLayout card = card(col);
-            card.addView(tv(a.optString("name") + " — Slot " + a.optInt("slot", 1), 15, TEXT, true));
+            card.addView(tv(a.optString("name") + " — Slot " + store.slotOf(a), 15, TEXT, true));
             card.addView(tv("Cookie/storage terisolasi per slot. Reset dilakukan dari "
                     + "dalam slot (tombol Reset Slot).", 12, MUTED, false));
             Button open = btn("Buka Slot", PURPLE);
@@ -495,13 +549,20 @@ public class MainActivity extends Activity {
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         JSONObject manager = store.manager();
-        left.addView(tv(manager == null ? "-" : manager.optString("name"), 17, TEXT, true));
-        left.addView(tv("Manager", 12, ACCENT, false));
+        if (manager == null) {
+            left.addView(tv("Belum ada Manager — tambahkan akun pertama", 15, TEXT, true));
+            left.addView(tv("Manager", 12, ACCENT, false));
+        } else {
+            left.addView(tv(manager.optString("name"), 17, TEXT, true));
+            left.addView(tv("Manager", 12, ACCENT, false));
+        }
         r.addView(left, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button change = btn("Ganti Manager", PURPLE);
-        change.setOnClickListener(v -> dialogGantiManager());
-        r.addView(change);
+        if (store.accounts().length() >= 2) {
+            Button change = btn("Ganti Manager", PURPLE);
+            change.setOnClickListener(v -> dialogGantiManager());
+            r.addView(change);
+        }
         mgr.addView(r);
 
         section(col, "CHAT ROOMS");
@@ -546,6 +607,8 @@ public class MainActivity extends Activity {
                 + "ke WebView menyusul — belum aktif, jadi IP slot belum berubah.",
                 12, Color.rgb(251, 191, 36), false));
         JSONArray accounts = store.accounts();
+        if (accounts.length() == 0)
+            proxyBox.addView(tv("Belum ada akun untuk diatur proxy-nya.", 13, MUTED, false));
         for (int i = 0; i < accounts.length(); i++) {
             JSONObject a = accounts.optJSONObject(i);
             if (a != null) proxyForm(proxyBox, a);
@@ -682,7 +745,7 @@ public class MainActivity extends Activity {
         header(col, "Skill List");
         JSONObject manager = store.manager();
         col.addView(tv("Skill terinstall pada akun Manager ("
-                + (manager == null ? "-" : manager.optString("name")) + ") — total "
+                + (manager == null ? "belum ada Manager" : manager.optString("name")) + ") — total "
                 + store.skills().length() + " skill.", 12, MUTED, false));
         for (String category : Store.CATEGORIES) {
             List<String> names = store.skillsInCategory(category);
@@ -809,6 +872,9 @@ public class MainActivity extends Activity {
         backBtn(col);
         header(col, "Members");
         JSONArray arr = store.accounts();
+        if (arr.length() == 0)
+            col.addView(tv("Belum ada member. Tambahkan akun pertama di beranda.",
+                    14, MUTED, false));
         for (int i = 0; i < arr.length(); i++) {
             JSONObject a = arr.optJSONObject(i);
             if (a == null) continue;
@@ -848,7 +914,7 @@ public class MainActivity extends Activity {
         c.addView(tv("Pesan inbox/broadcast: " + inbox, 14, MUTED, false));
         c.addView(tv("Proxy terisi host: " + proxyFilled + " akun", 14, MUTED, false));
         JSONObject manager = store.manager();
-        c.addView(tv("Manager: " + (manager == null ? "-" : manager.optString("name")),
+        c.addView(tv("Manager: " + (manager == null ? "belum ada" : manager.optString("name")),
                 14, MUTED, false));
     }
 

@@ -12,6 +12,9 @@ import java.util.List;
 
 /** Penyimpanan lokal (SharedPreferences + JSON). Tanpa server, tanpa password akun Muse. */
 public class Store {
+    /** Jumlah profil WebView terisolasi (Slot1..Slot12Activity). */
+    public static final int MAX_SLOTS = 12;
+    // Nama prefs dipertahankan dari v0.2 agar data lokal lama terbaca saat upgrade.
     private static final String PREFS = "muse_multi_manager_v02";
     private final SharedPreferences prefs;
     public JSONObject data;
@@ -33,8 +36,160 @@ public class Store {
             save();
         } else {
             try { data = new JSONObject(raw); }
-            catch (JSONException e) { data = seed(); save(); }
+            catch (JSONException e) { data = seed(); }
         }
+        removeSeedAccountsOnce();
+        migrateSlots();
+        save();
+    }
+
+
+    /**
+     * Migrasi fresh v0.3 (sekali saja): hapus akun seed percobaan v0.2
+     * (Akun 1/2/3) agar beranda kosong. Akun buatan pengguna sendiri tidak
+     * dihapus. Slot seed ditandai kotor agar sesi login lama dibersihkan
+     * sebelum slot dipakai akun baru. Flag mencegah akun baru bernama
+     * "Akun 1" ikut terhapus pada pembukaan berikutnya.
+     */
+    private void removeSeedAccountsOnce() {
+        if (data.optBoolean("v03FreshMigrated", false)) return;
+        try {
+            data.put("v03FreshMigrated", true);
+            if (data.optJSONArray("dirtySlots") == null)
+                data.put("dirtySlots", new JSONArray());
+            JSONArray arr = accounts();
+            if (arr == null) return;
+            JSONArray kept = new JSONArray();
+            java.util.Set<Integer> removedIds = new java.util.HashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject a = arr.optJSONObject(i);
+                if (a == null) continue;
+                int id = a.optInt("id");
+                boolean isSeed = id >= 1 && id <= 3
+                        && ("Akun " + id).equals(a.optString("name"));
+                if (isSeed) {
+                    removedIds.add(id);
+                    int slot = slotOf(a);
+                    if (slot >= 1 && slot <= MAX_SLOTS && !isDirtySlot(slot))
+                        data.optJSONArray("dirtySlots").put(slot);
+                } else {
+                    kept.put(a);
+                }
+            }
+            if (removedIds.isEmpty()) return;
+            data.put("accounts", kept);
+            JSONArray divs = divisions();
+            if (divs != null) {
+                for (int i = 0; i < divs.length(); i++) {
+                    JSONObject div = divs.optJSONObject(i);
+                    if (div == null) continue;
+                    JSONArray members = div.optJSONArray("members");
+                    JSONArray keptM = new JSONArray();
+                    if (members != null) {
+                        for (int j = 0; j < members.length(); j++)
+                            if (!removedIds.contains(members.optInt(j)))
+                                keptM.put(members.optInt(j));
+                    }
+                    div.put("members", keptM);
+                }
+            }
+            // Manager terhapus -> akun tersisa pertama jadi Manager, atau kosong.
+            if (removedIds.contains(managerId())) {
+                data.put("managerId", kept.length() > 0
+                        ? kept.optJSONObject(0).optInt("id") : 0);
+            }
+        } catch (JSONException ignored) { }
+    }
+
+    /**
+     * Migrasi v0.2 -> v0.3: setiap akun wajib punya slotIndex unik 1..12.
+     * Akun yang slot lamanya belum dipakai akun lain
+     * mempertahankan slotnya sehingga sesi login tidak hilang. Akun tambahan
+     * v0.2 yang dulu berbagi profil diberi slot bebas berikutnya dan ditandai
+     * needsReset agar profil barunya dibersihkan sebelum halaman login dimuat.
+     */
+    private void migrateSlots() {
+        try {
+            if (data.optJSONArray("dirtySlots") == null)
+                data.put("dirtySlots", new JSONArray());
+            JSONArray arr = accounts();
+            if (arr == null) return;
+            boolean[] used = new boolean[MAX_SLOTS + 1];
+            // Lintasan 1: pertahankan slot lama yang valid dan belum diklaim.
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject a = arr.optJSONObject(i);
+                if (a == null) continue;
+                int slot = a.optInt("slotIndex", a.optInt("slot", 0));
+                if (slot >= 1 && slot <= MAX_SLOTS && !used[slot]) {
+                    used[slot] = true;
+                    a.put("slotIndex", slot);
+                    a.put("slot", slot);
+                } else {
+                    a.put("slotIndex", 0);
+                }
+            }
+            // Lintasan 2: akun tanpa slot unik mendapat slot bebas terkecil.
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject a = arr.optJSONObject(i);
+                if (a == null || a.optInt("slotIndex", 0) != 0) continue;
+                int free = smallestFreeSlot(used);
+                a.put("slotIndex", free);
+                a.put("slot", free);
+                if (free > 0) {
+                    used[free] = true;
+                    // Profil ini mungkin berisi sesi akun lain dari masa berbagi
+                    // profil v0.2 / akun terhapus: bersihkan sebelum login.
+                    a.put("needsReset", true);
+                }
+            }
+        } catch (JSONException ignored) { }
+    }
+
+    private int smallestFreeSlot(boolean[] used) {
+        for (int s = 1; s <= MAX_SLOTS; s++) if (!used[s]) return s;
+        return 0;
+    }
+
+    /** Slot bebas terkecil yang belum dipakai akun aktif, 0 bila 12 slot penuh. */
+    public int freeSlot() {
+        boolean[] used = new boolean[MAX_SLOTS + 1];
+        JSONArray arr = accounts();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject a = arr.optJSONObject(i);
+                if (a == null) continue;
+                int slot = slotOf(a);
+                if (slot >= 1 && slot <= MAX_SLOTS) used[slot] = true;
+            }
+        }
+        return smallestFreeSlot(used);
+    }
+
+    public int slotOf(JSONObject a) {
+        return a == null ? 0 : a.optInt("slotIndex", a.optInt("slot", 0));
+    }
+
+    private boolean isDirtySlot(int slot) {
+        JSONArray dirty = data.optJSONArray("dirtySlots");
+        if (dirty == null) return false;
+        for (int i = 0; i < dirty.length(); i++)
+            if (dirty.optInt(i) == slot) return true;
+        return false;
+    }
+
+    /** Dipanggil setelah flag needsReset diteruskan ke SlotActivity. */
+    public void clearNeedsReset(int accountId) {
+        JSONObject a = accountById(accountId);
+        if (a == null) return;
+        try { a.put("needsReset", false); } catch (JSONException ignored) { }
+        JSONArray dirty = data.optJSONArray("dirtySlots");
+        if (dirty != null) {
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < dirty.length(); i++)
+                if (dirty.optInt(i) != slotOf(a)) kept.put(dirty.optInt(i));
+            try { data.put("dirtySlots", kept); } catch (JSONException ignored) { }
+        }
+        save();
     }
 
     public void save() { prefs.edit().putString("data", data.toString()).apply(); }
@@ -42,19 +197,18 @@ public class Store {
     private JSONObject seed() {
         JSONObject d = new JSONObject();
         try {
-            JSONArray accounts = new JSONArray();
-            accounts.put(account(1, "Akun 1", "", "Amerika Serikat", "\uD83C\uDDFA\uD83C\uDDF8", 1));
-            accounts.put(account(2, "Akun 2", "", "Brazil", "\uD83C\uDDE7\uD83C\uDDF7", 2));
-            accounts.put(account(3, "Akun 3", "", "Singapura", "\uD83C\uDDF8\uD83C\uDDEC", 3));
-            d.put("accounts", accounts);
-            d.put("managerId", 1);
-            d.put("nextId", 4);
+            // Fresh: tanpa akun seed. Akun pertama yang ditambah jadi Manager.
+            d.put("accounts", new JSONArray());
+            d.put("managerId", 0);
+            d.put("nextId", 1);
+            d.put("v03FreshMigrated", true);
             d.put("keepSlot", false);
+            d.put("dirtySlots", new JSONArray());
 
             JSONArray divisions = new JSONArray();
             JSONObject kantor = new JSONObject();
             kantor.put("name", "Kantor");
-            kantor.put("members", new JSONArray().put(1).put(2).put(3));
+            kantor.put("members", new JSONArray());
             divisions.put(kantor);
             d.put("divisions", divisions);
 
@@ -84,7 +238,8 @@ public class Store {
             throws JSONException {
         JSONObject a = new JSONObject();
         a.put("id", id); a.put("name", name); a.put("email", email);
-        a.put("country", country); a.put("flag", flag); a.put("slot", slot);
+        a.put("country", country); a.put("flag", flag);
+        a.put("slotIndex", slot); a.put("slot", slot); a.put("needsReset", false);
         a.put("division", "Kantor"); a.put("status", "Aktif");
         a.put("inbox", new JSONArray()); a.put("learned", new JSONArray());
         JSONObject proxy = new JSONObject();
@@ -97,7 +252,7 @@ public class Store {
     public JSONArray accounts() { return data.optJSONArray("accounts"); }
     public JSONArray divisions() { return data.optJSONArray("divisions"); }
     public JSONArray skills() { return data.optJSONArray("skills"); }
-    public int managerId() { return data.optInt("managerId", 1); }
+    public int managerId() { return data.optInt("managerId", 0); }
 
     public JSONObject accountById(int id) {
         JSONArray arr = accounts();
@@ -115,20 +270,38 @@ public class Store {
         save();
     }
 
+    /** Null bila 12 slot penuh. Akun baru selalu mendapat profil terisolasi sendiri. */
     public JSONObject addAccount(String name, String email) {
+        int slot = freeSlot();
+        if (slot == 0) return null;
         int id = data.optInt("nextId", 4);
         try {
-            JSONObject a = account(id, name, email, "", "", ((id - 1) % 3) + 1);
+            JSONObject a = account(id, name, email, "", "", slot);
+            // Slot bekas akun terhapus harus dibersihkan sebelum login baru.
+            if (isDirtySlot(slot)) a.put("needsReset", true);
             accounts().put(a);
             data.put("nextId", id + 1);
             JSONObject kantor = divisionByName("Kantor");
             if (kantor != null) kantor.optJSONArray("members").put(id);
+            // Akun pertama (belum ada Manager) otomatis Manager Utama.
+            if (manager() == null) data.put("managerId", id);
             save();
             return a;
         } catch (JSONException e) { return null; }
     }
 
     public void deleteAccount(int id) {
+        // Catat slot akun terhapus sebagai kotor: bila dialokasikan ulang,
+        // profilnya wajib dibersihkan dulu agar sesi lama tidak muncul.
+        JSONObject victim = accountById(id);
+        if (victim != null && slotOf(victim) > 0 && !isDirtySlot(slotOf(victim))) {
+            JSONArray dirty = data.optJSONArray("dirtySlots");
+            if (dirty == null) {
+                dirty = new JSONArray();
+                try { data.put("dirtySlots", dirty); } catch (JSONException ignored) { }
+            }
+            dirty.put(slotOf(victim));
+        }
         JSONArray arr = accounts();
         JSONArray kept = new JSONArray();
         for (int i = 0; i < arr.length(); i++) {
@@ -146,6 +319,16 @@ public class Store {
                 if (members.optInt(j) != id) keptM.put(members.optInt(j));
             try { div.put("members", keptM); } catch (JSONException ignored) { }
         }
+        if (id == managerId()) {
+            JSONArray remaining = accounts();
+            try {
+                data.put("managerId", remaining != null && remaining.length() > 0
+                        ? remaining.optJSONObject(0).optInt("id") : 0);
+            } catch (JSONException ignored) { }
+        }
+        // Akun warisan v0.2 yang belum kebagian slot (>12 akun) kini dapat
+        // slot yang baru bebas, dengan reset wajib sebelum login.
+        migrateSlots();
         save();
     }
 
